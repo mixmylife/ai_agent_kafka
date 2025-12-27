@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Agent Test Client</title>
+    <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 800px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+
+        #chat-box {
+            height: 400px;
+            border: 1px solid #ccc;
+            overflow-y: scroll;
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+        }
+
+        .message {
+            margin-bottom: 10px;
+            padding: 8px;
+            border-radius: 5px;
+        }
+
+        .sent {
+            background-color: #e3f2fd;
+            text-align: right;
+        }
+
+        .received {
+            background-color: #f5f5f5;
+        }
+
+        .log-entry {
+            font-size: 0.8em;
+            color: gray;
+            font-style: italic;
+        }
+
+        #input-area {
+            display: flex;
+            gap: 10px;
+        }
+
+        input {
+            flex: 1;
+            padding: 10px;
+        }
+
+        button {
+            padding: 10px 20px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <h2>🤖 AI Agent Test Client</h2>
+    <div id="status" style="color: red;">Disconnected</div>
+    <div id="chat-box"></div>
+    <div id="input-area">
+        <input type="text" id="message-input" placeholder="Hỏi gì đó đi (ví dụ: Tìm nhân viên...)"
+            onkeydown="if(event.key==='Enter') sendMessage()">
+        <button onclick="sendMessage()">Gửi</button>
+    </div>
+
+    <script>
+        // Hàm tạo UUID v4 để server chấp nhận
+        function uuidv4() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+                var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+
+        // Kết nối tới server Node.js
+        const socket = io("http://localhost:8998");
+        // FIX: Dùng UUID thay vì string thường để không bị lỗi DB
+        const userId = uuidv4();
+
+        const chatBox = document.getElementById("chat-box");
+        const statusDiv = document.getElementById("status");
+
+        function log(text, type = 'log') {
+            const div = document.createElement("div");
+            div.className = type === 'log' ? 'log-entry' : `message ${type}`;
+            div.textContent = (type === 'log' ? '📝 ' : '') + text;
+            chatBox.appendChild(div);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        socket.on("connect", () => {
+            statusDiv.textContent = "Connected (User ID: " + userId + ")";
+            statusDiv.style.color = "green";
+            log("Đã kết nối tới Server Socket!");
+
+            // Register user
+            socket.emit("register", userId);
+        });
+
+        socket.on("disconnect", () => {
+            statusDiv.textContent = "Disconnected";
+            statusDiv.style.color = "red";
+            log("Mất kết nối server");
+        });
+
+        // Nhận tin nhắn từ Server (do chính Agent trả lời)
+        socket.on("receive_message", (data) => {
+            console.log("Receive:", data);
+            if (data.reply) {
+                log(`Agent: ${data.reply.Content}`, 'received');
+            }
+        });
+
+        // Nhận tin nhắn từ socket khác (nếu có)
+        socket.on("message_from_another_socket", (data) => {
+            log(`Other: ${data.item.Content}`, 'received');
+        });
+
+        function sendMessage() {
+            const input = document.getElementById("message-input");
+            const text = input.value.trim();
+            if (!text) return;
+
+            // Gửi tin nhắn lên server
+            // Cấu trúc data phải khớp với handler.socket.js
+            const payload = {
+                Type: "TEXT",
+                Content: text,
+                status: "sending",
+                messageId: Date.now() // fake ID
+            };
+
+            log(`Bạn: ${text}`, 'sent');
+            socket.emit("send_message", payload, (ack) => {
+                console.log("Ack:", ack);
+                if (ack && ack.status) {
+                    log(`Server đã nhận (Status: ${ack.status})`);
+                }
+            });
+
+            input.value = "";
+        }
+    </script>
+</body>
+
+</html>
